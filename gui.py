@@ -495,6 +495,7 @@ class App:
                 "servers": {r: {"running": s.is_running(), "port": s.port, **s.settings(), **s.stats()}
                             for r, s in self.servers.items()},
                 "forwarder": {"running": fwd is not None, "port": self.fwd_port, **self.opts,
+                              "cache_enabled": self.opts["cache"],
                               "active": m["active"] if m else None,
                               "primary_down": m["down"] if m else False,
                               "upstream_sent": m["sent"] if m else {}, "probes": m["probes"] if m else 0,
