@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Caching Forwarder - Live Dashboard</title>
+<style>
+:root{
+  /* Sherwin-Williams Color of the Year palette */
+  --bg:#E7E3D8; --bg2:#DACAB1; --card:#F3F0E8; --card2:#FAF8F3; --line:#DACAB1;
+  --text:#464646; --muted:#667074; --blue:#526971; --green:#4F8A63; --orange:#B77459;
+  --red:#A9423B; --purple:#8A6F4D; --gray:#8D9496; --soft:#A7B2B6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{background:radial-gradient(1200px 500px at 15% -10%,#A7B2B655,transparent),radial-gradient(900px 500px at 100% 0%,#DACAB188,transparent),var(--bg);min-height:100vh}
+header{display:flex;align-items:center;gap:18px;padding:14px 24px;border-bottom:1px solid var(--line);background:#E7E3D8dd;backdrop-filter:blur(8px);position:sticky;top:0;z-index:20}
+.logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#526971,#A7B2B6);display:grid;place-items:center;font-weight:800;color:#fff;font-size:15px}
+h1{font-size:18px;margin:0;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:12px}
+.chips{display:flex;gap:8px;margin-left:auto;align-items:center;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--gray);box-shadow:0 0 0 0 transparent}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.off{background:var(--red)}
+.dot.warn{background:var(--orange);box-shadow:0 0 8px var(--orange)}
+.active-badge{padding:7px 14px;border-radius:10px;font-weight:700;letter-spacing:.6px;border:1px solid var(--line);background:var(--card);min-width:150px;text-align:center}
+.active-badge small{display:block;font-weight:500;color:var(--muted);font-size:10px;letter-spacing:.3px}
+.active-badge.primary{color:var(--green);border-color:#4F8A63}
+.active-badge.backup{color:var(--orange);border-color:#B77459;animation:pulse 1.6s infinite}
+.active-badge.none{color:var(--gray)}
+@keyframes pulse{50%{box-shadow:0 0 18px #B7745966}}
+nav{display:flex;gap:6px;padding:10px 24px 0}
+nav button{background:none;border:0;color:var(--muted);padding:9px 16px;border-radius:10px 10px 0 0;cursor:pointer;font-size:14px;font-weight:600}
+nav button.active{color:var(--text);background:var(--card);border:1px solid var(--line);border-bottom-color:var(--card)}
+main{padding:0 24px 30px}
+.tab{display:none;margin-top:-1px}
+.tab.active{display:grid}
+#dash{grid-template-columns:330px 1fr;gap:16px;padding-top:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 4px 18px #46464618}
+.card h3{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.card h3 .grow{flex:1}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}
+.row label{flex:0 0 70px;color:var(--muted);font-size:12px}
+.row .val{flex:0 0 62px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+input[type=range]{flex:1;accent-color:var(--blue)}
+input[type=text],input[type=number],select{background:#fff;border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px 10px;font-size:13px;min-width:0}
+input:focus,select:focus{outline:2px solid #52697166}
+button.btn{background:#fff;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+button.btn:hover{background:#A7B2B655;transform:translateY(-1px)}
+button.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.primary{background:linear-gradient(135deg,#526971,#3F5760);color:#fff;border:0}
+button.primary:hover{filter:brightness(1.12)}
+button.danger{background:#F3DAD6;border-color:#A9423B;color:#7d2a25}
+button.good{background:#B77459;border-color:#B77459;color:#fff}
+button.full{width:100%}
+.switch{display:flex;align-items:center;gap:10px;margin:8px 0;cursor:pointer;user-select:none}
+.switch input{display:none}
+.switch .track{width:38px;height:21px;border-radius:99px;background:#A7B2B6;position:relative;transition:.2s;flex:0 0 auto}
+.switch .track::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked + .track{background:var(--green)}
+.switch input:checked + .track::after{left:19px}
+.srv-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.srv-head b{flex:1}
+.stat-mini{display:flex;gap:12px;color:var(--muted);font-size:11px;margin-top:6px;font-variant-numeric:tabular-nums}
+.demo-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.demo-grid .wide{grid-column:1/-1}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.kpi{padding:12px 14px}
+.kpi .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.kpi .v{font-size:22px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .s{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ring{display:flex;align-items:center;gap:10px}
+.two{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-left:auto;text-transform:none;letter-spacing:0}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+canvas{width:100%;display:block}
+.qbar{display:flex;gap:8px;flex-wrap:wrap}
+.qbar input[type=text]{flex:1;min-width:140px}
+.result{margin-top:12px;padding:12px 14px;border-radius:11px;background:#fff;border:1px solid var(--line);min-height:76px}
+.result .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.result .meta{color:var(--muted);font-size:12px;margin-top:3px}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:700;letter-spacing:.5px;vertical-align:middle}
+.b-HIT{background:#DCE8DE;color:var(--green)} .b-MISS{background:#D3DDE0;color:var(--blue)}
+.b-FAIL{background:#F0D9D5;color:var(--red)} .b-REFUSED{background:#E3E1DA;color:var(--gray)}
+.b-PRIMARY{background:#D3DDE0;color:var(--blue)} .b-BACKUP{background:#F1DDD3;color:var(--orange)} .b-CACHE{background:#DCE8DE;color:var(--green)} .b-NONE{background:#E3E1DA;color:var(--gray)}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:var(--card2);text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:.8px}
+td{padding:5px 8px;border-top:1px solid #E7E3D8;white-space:nowrap}
+tr.new td{animation:flash 1.2s}
+@keyframes flash{from{background:#B7745944}to{background:transparent}}
+.scroll{max-height:290px;overflow:auto;border-radius:10px}
+.log{max-height:290px;overflow:auto;font-size:12.5px}
+.log div{padding:5px 0;border-bottom:1px solid #E7E3D8;display:flex;gap:9px}
+.log time{color:var(--muted);flex:0 0 62px;font-variant-numeric:tabular-nums}
+.log .i{flex:0 0 8px;height:8px;border-radius:50%;margin-top:6px;background:var(--gray)}
+.log .good .i{background:var(--green)} .log .bad .i{background:var(--red)} .log .warn .i{background:var(--orange)} .log .demo .i{background:var(--purple)} .log .info .i{background:var(--blue)}
+.bars .b{display:grid;grid-template-columns:78px 1fr 56px;gap:8px;align-items:center;margin:9px 0;font-size:12px}
+.bars .track{height:11px;background:#E7E3D8;border-radius:99px;overflow:hidden}
+.bars .fill{height:100%;border-radius:99px;transition:width .4s}
+.bars .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+#diagram{width:100%;height:auto}
+.node rect{fill:#fff;stroke:var(--line);stroke-width:1.5;rx:12}
+.node text{fill:var(--text);font-size:13px;font-weight:600;text-anchor:middle}
+.node .small{fill:var(--muted);font-size:10.5px;font-weight:500}
+.link{stroke:#A7B2B6;stroke-width:2;fill:none}
+.link.hot{stroke-width:3.5}
+.demo-banner{display:none;align-items:center;gap:10px;background:#EFE6D6;border:1px solid #B79A6B;border-radius:11px;padding:9px 14px;margin-bottom:2px}
+.demo-banner.show{display:flex}
+.spin{width:14px;height:14px;border:2px solid #8A6F4D55;border-top-color:var(--purple);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* results tab */
+#res{grid-template-columns:1fr;gap:16px;padding-top:16px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.gallery figure{margin:0;background:#fff;border-radius:12px;overflow:hidden;cursor:zoom-in;border:1px solid var(--line)}
+.gallery img{width:100%;display:block}
+.md table{margin:6px 0 18px} .md h4{margin:14px 0 6px;color:var(--blue)}
+.term{background:#2F3A3F;border:1px solid var(--line);border-radius:10px;padding:12px;height:330px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:#E7E3D8}
+.term .pass{color:var(--green)} .term .fail{color:var(--red)} .term .cmd{color:var(--purple)}
+.lightbox{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:50;cursor:zoom-out}
+.lightbox.show{display:grid} .lightbox img{max-width:94vw;max-height:92vh;border-radius:10px;background:#fff}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#F3DAD6;border:1px solid #A9423B;padding:10px 18px;border-radius:11px;display:none;z-index:60}
+.toast.show{display:block}
+@media(max-width:1250px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){#dash{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">DNS</div>
+  <div><h1>DNS Caching Forwarder with Upstream Failover</h1><div class="sub">EE 347 Computer Networks &middot; Group 20 &middot; live dashboard</div></div>
+  <div class="chips">
+    <div class="chip"><span class="dot" id="d-fwd"></span>Forwarder :<span id="p-fwd">5353</span></div>
+    <div class="chip"><span class="dot" id="d-primary"></span>Primary :<span id="p-primary">5301</span></div>
+    <div class="chip"><span class="dot" id="d-backup"></span>Backup :<span id="p-backup">5302</span></div>
+    <div class="active-badge none" id="active"><small>ACTIVE UPSTREAM</small><span id="active-t">-</span></div>
+  </div>
+</header>
+<nav>
+  <button class="active" data-tab="dash">Live dashboard</button>
+  <button data-tab="res">Experiments &amp; results</button>
+</nav>
+<main>
+<!-- ===================================================== DASHBOARD -->
+<section id="dash" class="tab active">
+  <div class="col" id="left">
+    <div class="card">
+      <h3>Forwarder</h3>
+      <div class="srv-head"><span class="dot" id="f-dot"></span><b>UDP <span id="f-port">5353</span></b>
+        <button class="btn" id="f-toggle">Start</button></div>
+      <label class="switch"><input type="checkbox" id="o-cache" checked><span class="track"></span>Cache (F5)</label>
+      <label class="switch"><input type="checkbox" id="o-coal" checked><span class="track"></span>Request coalescing (extra)</label>
+      <div class="row" style="margin-bottom:0"><button class="btn" id="b-clear">Clear cache</button><button class="btn" id="b-reset">Reset view</button></div>
+    </div>
+    <div class="card" id="srv-primary"></div>
+    <div class="card" id="srv-backup"></div>
+    <div class="card">
+      <h3>Records &amp; TTL (scenario S4)</h3>
+      <div class="row"><label>TTL (s)</label><input type="number" id="ttl" min="1" max="3600" value="30" style="width:90px"><button class="btn" id="b-ttl">Apply to both</button></div>
+      <div class="row"><label>Record</label><select id="rec-name" style="flex:1"></select></div>
+      <div class="row"><label>New IPv4</label><input type="text" id="rec-ip" placeholder="10.99.0.3" style="flex:1"></div>
+      <button class="btn full" id="b-rec">Change record on both servers</button>
+      <div class="sub" style="margin-top:8px">A cached answer keeps the OLD IP until its TTL runs out - exactly objective O4.</div>
+    </div>
+    <div class="card">
+      <h3>One-click demos</h3>
+      <div class="demo-grid">
+        <button class="btn primary" id="demo-cache">&#9889; Cache demo</button>
+        <button class="btn primary" id="demo-fail">&#128165; Failover demo</button>
+        <button class="btn good wide" id="demo-burst">&#128101; 50 simultaneous clients</button>
+        <button class="btn danger wide" id="demo-stop" style="display:none">&#9632; Stop demo</button>
+      </div>
+      <div class="sub" style="margin-top:8px">Failover demo: stops the primary, keeps querying, restarts it and waits for the switch-back (about 30 s).</div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="demo-banner" id="banner"><div class="spin"></div><b id="banner-t">Demo running</b><span class="sub">watch the diagram, the chart and the event log</span></div>
+    <div class="kpis">
+      <div class="card kpi"><div class="k">Total queries</div><div class="v" id="k-total">0</div><div class="s" id="k-total-s">HIT 0 &middot; MISS 0</div></div>
+      <div class="card kpi"><div class="k">Cache-hit ratio</div><div class="ring">
+        <svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="22" fill="none" stroke="#DACAB1" stroke-width="7"/><circle id="ring" cx="27" cy="27" r="22" fill="none" stroke="#4F8A63" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 138" transform="rotate(-90 27 27)" style="transition:stroke-dasharray .5s"/></svg>
+        <div><div class="v" id="k-ratio">0%</div></div></div></div>
+      <div class="card kpi"><div class="k">Avg response</div><div class="v" id="k-avg">0 ms</div><div class="s" id="k-avg-s">median - &middot; p95 -</div></div>
+      <div class="card kpi"><div class="k">Upstream queries</div><div class="v" id="k-up">0</div><div class="s" id="k-up-s">PRIMARY 0 &middot; BACKUP 0</div></div>
+      <div class="card kpi"><div class="k">Cache entries</div><div class="v" id="k-cache">0</div><div class="s" id="k-cache-s">of 1000 &middot; evictions 0</div></div>
+      <div class="card kpi"><div class="k">Forged replies dropped</div><div class="v" id="k-mm">0</div><div class="s" id="k-mm-s">coalesced 0 &middot; timeouts 0</div></div>
+    </div>
+
+    <div class="card">
+      <h3>Path of every query <span class="grow"></span><span class="legend"><span><i style="background:var(--green)"></i>cache hit</span><span><i style="background:var(--blue)"></i>primary</span><span><i style="background:var(--orange)"></i>backup</span><span><i style="background:var(--red)"></i>failed</span></span></h3>
+      <svg id="diagram" viewBox="0 0 780 200">
+        <path class="link" id="l-cf" d="M150 100 H300"/>
+        <path class="link" id="l-fp" d="M480 78 L630 42"/>
+        <path class="link" id="l-fb" d="M480 122 L630 158"/>
+        <g class="node"><rect x="20" y="68" width="130" height="64"/><text x="85" y="97">Clients</text><text class="small" x="85" y="115">dig / scripts</text></g>
+        <g class="node"><rect x="300" y="42" width="180" height="116"/><text x="390" y="68">Forwarder</text><text class="small" x="390" y="86" id="n-f-sub">UDP 5353</text>
+          <rect x="322" y="98" width="136" height="42" style="fill:#E6EFE8;stroke:#4F8A63"/><text x="390" y="116" style="font-size:12px">TTL cache</text><text class="small" x="390" y="131" id="n-cache">- / 1000</text></g>
+        <g class="node" id="g-primary"><rect x="630" y="10" width="130" height="64"/><text x="695" y="38">Primary</text><text class="small" x="695" y="56" id="n-p-sub">UDP 5301</text></g>
+        <g class="node" id="g-backup"><rect x="630" y="126" width="130" height="64"/><text x="695" y="154">Backup</text><text class="small" x="695" y="172" id="n-b-sub">UDP 5302</text></g>
+        <g id="dots"></g>
+      </svg>
+    </div>
+
+    <div class="card">
+      <h3>Query console (like dig)</h3>
+      <div class="qbar">
+        <input type="text" id="q-name" list="names" value="test1.lab" spellcheck="false">
+        <datalist id="names"></datalist>
+        <select id="q-type"><option>A</option><option>AAAA</option><option>MX</option></select>
+        <button class="btn primary" id="q-send">Send query</button>
+        <button class="btn" id="q-x10">&times;10</button>
+      </div>
+      <div class="result" id="q-res"><span class="sub">Send a query: the first one for a name is a MISS (asks upstream), repeat it and it becomes a HIT with a counting-down TTL. Try MX to see REFUSED, nope.lab for NXDOMAIN.</span></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3>Response time per query <span class="legend"><span><i style="background:var(--green)"></i>HIT</span><span><i style="background:var(--blue)"></i>MISS</span><span><i style="background:var(--red)"></i>FAIL</span><span><i style="background:var(--gray)"></i>REFUSED</span></span></h3>
+        <canvas id="chart" height="250"></canvas>
+      </div>
+      <div class="card bars">
+        <h3>Who answered?</h3>
+        <div id="bars"></div>
+        <div class="sub" style="margin-top:12px">Hits are served from RAM; misses wait for an upstream. During a failover the BACKUP bar starts to grow.</div>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card"><h3>Live query log (F9)</h3><div class="scroll"><table><thead><tr><th>time</th><th>name</th><th>type</th><th>result</th><th>via</th><th>ms</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+      <div class="card"><h3>Event log</h3><div class="log" id="log"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== RESULTS -->
+<section id="res" class="tab">
+  <div class="card">
+    <h3>Run the project checks (the dashboard's servers pause while these run)</h3>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="btn primary" id="j-verify">&#10003; Check objectives O1-O6 (about 35 s)</button>
+      <button class="btn" id="j-quick">Run quick experiments + graphs (about 2 min)</button>
+      <button class="btn" id="j-plot">Redraw graphs from results/</button>
+      <span class="sub" id="j-status"></span>
+    </div>
+    <div class="sub" style="margin:2px 0 10px">The full 5-run benchmark takes about 13 minutes - run it in a terminal: <code>python experiments/run_experiments.py</code>, then press "Redraw graphs".</div>
+    <div class="term" id="term">Output of the checker / experiments appears here.</div>
+  </div>
+  <div class="card"><h3>Graphs (click to enlarge)</h3><div class="gallery" id="gallery"><span class="sub">No graphs yet - run the experiments first.</span></div></div>
+  <div class="card md"><h3>Tables</h3><div id="tables"><span class="sub">No tables yet.</span></div></div>
+</section>
+</main>
+<div class="lightbox" id="lb"><img id="lb-img" alt=""></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const COL = {HIT:"#4F8A63", MISS:"#526971", FAIL:"#A9423B", REFUSED:"#8D9496"};
+let lastQ = 0, lastL = 0, lastJ = 0, rows = [], markers = [], prevTotal = 0, state = null, dragging = null, resFiles = "";
+
+/* ---------- helpers ---------- */
+async function api(body) {
+  try {
+    const r = await fetch("/api/action", {method:"POST", headers:{"Content-Type":"application/json","X-DNS-GUI":"1"}, body:JSON.stringify(body)});
+    const j = await r.json();
+    if (j.ok === false && j.error) toast(j.error);
+    return j;
+  } catch (e) { toast("Cannot reach the dashboard server"); return {ok:false}; }
+}
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3500); }
+const fmtMs = v => v >= 1000 ? (v/1000).toFixed(2) + " s" : v >= 100 ? v.toFixed(0) + " ms" : v >= 10 ? v.toFixed(1) + " ms" : v.toFixed(2) + " ms";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- build static controls ---------- */
+function serverCard(role, title) {
+  $("#srv-" + role).innerHTML = `
+    <div class="srv-head"><span class="dot" id="${role}-dot"></span><b>${title} <span class="sub">UDP <span id="${role}-port"></span></span></b>
+      <button class="btn" id="${role}-toggle">Stop</button></div>
+    <div class="row"><label>Delay</label><input type="range" id="${role}-delay" min="0" max="500" step="5" value="50"><span class="val" id="${role}-delay-v">50 ms</span></div>
+    <div class="row"><label>Loss</label><input type="range" id="${role}-loss" min="0" max="60" step="1" value="0"><span class="val" id="${role}-loss-v">0 %</span></div>
+    <div class="stat-mini"><span>received <b id="${role}-rx">0</b></span><span>dropped <b id="${role}-dr">0</b></span><span>answered <b id="${role}-an">0</b></span></div>`;
+  $(`#${role}-toggle`).onclick = () => api({action:"server_toggle", role});
+  for (const [key, unit] of [["delay"," ms"],["loss"," %"]]) {
+    const el = $(`#${role}-${key}`);
+    el.oninput = () => { dragging = el.id; $(`#${el.id}-v`).textContent = el.value + unit; };
+    el.onchange = () => { dragging = null; api({action:"server_set", role, [key]: key === "loss" ? el.value/100 : +el.value}); };
+  }
+}
+serverCard("primary", "Primary server"); serverCard("backup", "Backup server");
+for (let i = 1; i <= 20; i++) {
+  $("#names").insertAdjacentHTML("beforeend", `<option value="test${i}.lab">`);
+  $("#rec-name").insertAdjacentHTML("beforeend", `<option>test${i}.lab</option>`);
+}
+$("#names").insertAdjacentHTML("beforeend", `<option value="nope.lab">`);
+$("#rec-name").value = "test3.lab"; $("#rec-ip").value = "10.99.0.3";
+
+$("#f-toggle").onclick = () => api({action:"forwarder_toggle"});
+const sendOpts = () => api({action:"options", cache:$("#o-cache").checked, coalesce:$("#o-coal").checked});
+$("#o-cache").onchange = sendOpts; $("#o-coal").onchange = sendOpts;
+$("#b-clear").onclick = () => api({action:"clear_cache"});
+$("#b-reset").onclick = () => api({action:"reset_view"});
+$("#b-ttl").onclick = () => api({action:"set_ttl", ttl:+$("#ttl").value});
+$("#b-rec").onclick = () => api({action:"set_record", name:$("#rec-name").value, ip:$("#rec-ip").value});
+$("#demo-cache").onclick = () => api({action:"demo", which:"cache"});
+$("#demo-fail").onclick = () => api({action:"demo", which:"failover"});
+$("#demo-burst").onclick = () => api({action:"burst"});
+$("#demo-stop").onclick = () => api({action:"demo_stop"});
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === b.dataset.tab));
+  if (b.dataset.tab === "res") loadResults(true);
+};
+
+/* ---------- query console ---------- */
+async function sendQuery() {
+  const name = $("#q-name").value.trim(), type = $("#q-type").value;
+  $("#q-res").innerHTML = `<span class="sub">querying ${esc(name)} ${type} ...</span>`;
+  const r = await api({action:"query", name, type});
+  if (!r.ok) { $("#q-res").innerHTML = `<div class="big" style="color:var(--red)">${esc(r.error || "failed")}</div>`; return; }
+  const badge = r.result ? `<span class="badge b-${r.result}">${r.result}</span> <span class="badge b-${r.upstream}">via ${r.upstream}</span>` : "";
+  const ans = r.answers.length ? r.answers.map(a => `${esc(a.data)} <span class="sub">${a.type} &middot; TTL ${a.ttl} s</span>`).join("<br>") : `<span style="color:var(--orange)">${r.rcode}</span> <span class="sub">(no answer records)</span>`;
+  const zone = r.matches_zone === true ? ` &middot; <span style="color:var(--green)">&#10003; matches the zone file</span>` : r.matches_zone === false ? ` &middot; <span style="color:var(--red)">&#10007; differs from the zone file</span>` : "";
+  $("#q-res").innerHTML = `<div class="big">${ans}</div><div class="meta">${badge} &nbsp; ${fmtMs(r.ms)} &middot; ${r.rcode} &middot; client ID ${r.id}${zone}</div>`;
+}
+$("#q-send").onclick = sendQuery;
+$("#q-name").onkeydown = e => { if (e.key === "Enter") sendQuery(); };
+$("#q-x10").onclick = async () => { for (let i = 0; i < 10; i++) { await sendQuery(); } };
+
+/* ---------- polling ---------- */
+async function poll() {
+  try {
+    const r = await fetch(`/api/state?q=${lastQ}&l=${lastL}&j=${lastJ}`);
+    apply(await r.json());
+  } catch (e) { $("#active-t").textContent = "offline"; }
+  setTimeout(poll, 300);
+}
+
+function apply(s) {
+  state = s;
+  /* chips + controls */
+  const f = s.forwarder;
+  $("#d-fwd").className = "dot " + (f.running ? "on" : "off");
+  $("#p-fwd").textContent = f.port;
+  $("#f-dot").className = "dot " + (f.running ? "on" : "off");
+  $("#f-port").textContent = f.port;
+  $("#f-toggle").textContent = f.running ? "Stop" : "Start";
+  $("#f-toggle").className = "btn " + (f.running ? "danger" : "good");
+  if (document.activeElement !== $("#o-cache")) $("#o-cache").checked = f.cache;
+  if (document.activeElement !== $("#o-coal")) $("#o-coal").checked = f.coalesce;
+  for (const role of ["primary", "backup"]) {
+    const sv = s.servers[role], down = role === "primary" && f.primary_down;
+    $(`#d-${role}`).className = "dot " + (!sv.running ? "off" : down ? "warn" : "on");
+    $(`#p-${role}`).textContent = sv.port;
+    $(`#${role}-dot`).className = "dot " + (sv.running ? "on" : "off");
+    $(`#${role}-port`).textContent = sv.port;
+    $(`#${role}-toggle`).textContent = sv.running ? "Stop" : "Start";
+    $(`#${role}-toggle`).className = "btn " + (sv.running ? "danger" : "good");
+    if (dragging !== `${role}-delay`) { $(`#${role}-delay`).value = sv.delay_ms; $(`#${role}-delay-v`).textContent = Math.round(sv.delay_ms) + " ms"; }
+    if (dragging !== `${role}-loss`) { $(`#${role}-loss`).value = Math.round(sv.loss * 100); $(`#${role}-loss-v`).textContent = Math.round(sv.loss * 100) + " %"; }
+    $(`#${role}-rx`).textContent = sv.received; $(`#${role}-dr`).textContent = sv.dropped; $(`#${role}-an`).textContent = sv.answered;
+  }
+  if (document.activeElement !== $("#ttl")) $("#ttl").value = s.servers.primary.ttl;
+  const ab = $("#active");
+  if (!f.running) { ab.className = "active-badge none"; $("#active-t").textContent = "forwarder stopped"; }
+  else if (f.primary_down) { ab.className = "active-badge backup"; $("#active-t").textContent = "BACKUP (primary DOWN)"; }
+  else { ab.className = "active-badge primary"; $("#active-t").textContent = "PRIMARY"; }
+
+  /* rows: detect a reset */
+  if (s.stats.total < prevTotal) { rows = []; }
+  prevTotal = s.stats.total;
+  const fresh = s.rows;
+  if (fresh.length) { rows.push(...fresh); if (rows.length > 300) rows.splice(0, rows.length - 300); lastQ = s.seq; addRows(fresh); fresh.slice(-6).forEach(flash); }
+  else if (s.seq < lastQ) { lastQ = s.seq; }
+  /* logs */
+  if (s.logs.length) { lastL = s.log_seq; addLogs(s.logs); }
+  /* kpis */
+  const st = s.stats, c = st.counts, up = f.upstream_sent || {};
+  $("#k-total").textContent = st.total.toLocaleString();
+  $("#k-total-s").textContent = `HIT ${c.HIT||0} · MISS ${c.MISS||0} · FAIL ${c.FAIL||0} · REF ${c.REFUSED||0}`;
+  $("#k-ratio").textContent = (st.hit_ratio * 100).toFixed(1) + "%";
+  $("#ring").setAttribute("stroke-dasharray", `${st.hit_ratio * 138.2} 138.2`);
+  $("#k-avg").textContent = fmtMs(st.avg_ms);
+  $("#k-avg-s").textContent = `median ${fmtMs(st.median_ms)} · p95 ${fmtMs(st.p95_ms)}`;
+  const upTotal = Object.values(up).reduce((a, b) => a + b, 0);
+  $("#k-up").textContent = upTotal;
+  $("#k-up-s").textContent = `PRIMARY ${up.PRIMARY||0} · BACKUP ${up.BACKUP||0}`;
+  const ca = f.cache;
+  $("#k-cache").textContent = ca ? ca.size : "off";
+  $("#k-cache-s").textContent = ca ? `of ${ca.max_entries} · evictions ${ca.evictions}` : "cache disabled";
+  $("#k-mm").textContent = f.mismatch;
+  $("#k-mm-s").textContent = `coalesced ${f.coalesced} · timeouts ${f.timeouts}`;
+  $("#n-f-sub").textContent = "UDP " + f.port;
+  $("#n-cache").textContent = ca ? `${ca.size} / ${ca.max_entries} entries` : "disabled";
+  /* diagram node status */
+  const pri = s.servers.primary, bak = s.servers.backup;
+  setNode("g-primary", "n-p-sub", !pri.running ? "STOPPED" : f.primary_down ? "marked DOWN" : "UP · UDP " + pri.port, !pri.running || f.primary_down ? "#A9423B" : "#4F8A63");
+  setNode("g-backup", "n-b-sub", !bak.running ? "STOPPED" : "UP · UDP " + bak.port, !bak.running ? "#A9423B" : "#4F8A63");
+  $("#l-fp").setAttribute("class", "link" + (f.running && f.active === "PRIMARY" ? " hot" : "")); $("#l-fp").style.stroke = f.running && f.active === "PRIMARY" ? "#526971" : "";
+  $("#l-fb").setAttribute("class", "link" + (f.running && f.active === "BACKUP" ? " hot" : "")); $("#l-fb").style.stroke = f.running && f.active === "BACKUP" ? "#B77459" : "";
+  /* bars */
+  const bu = st.by_upstream, mx = Math.max(1, bu.CACHE||0, bu.PRIMARY||0, bu.BACKUP||0, bu.NONE||0);
+  $("#bars").innerHTML = [["CACHE","Cache","#4F8A63"],["PRIMARY","Primary","#526971"],["BACKUP","Backup","#B77459"],["NONE","Failed/refused","#8D9496"]]
+    .map(([k, label, col]) => `<div class="b"><span>${label}</span><div class="track"><div class="fill" style="width:${(bu[k]||0)/mx*100}%;background:${col}"></div></div><span class="n">${bu[k]||0}</span></div>`).join("");
+  /* demo banner */
+  const d = s.demo, busy = d.running;
+  $("#banner").classList.toggle("show", busy);
+  $("#banner-t").textContent = busy ? ({failover:"Failover demo running", cache:"Cache demo running", burst:"50-client burst running"}[d.name] || "Demo running") : "";
+  $("#demo-stop").style.display = busy ? "" : "none";
+  for (const id of ["demo-cache","demo-fail","demo-burst"]) $("#" + id).disabled = busy || s.job.running;
+  /* job */
+  handleJob(s.job);
+  drawChart();
+}
+
+function setNode(g, sub, text, stroke) { $("#" + g + " rect").style.stroke = stroke; $("#" + sub).textContent = text; }
+
+function addRows(fresh) {
+  const tb = $("#rows");
+  for (const r of fresh.slice(-40)) {
+    const tr = document.createElement("tr"); tr.className = "new";
+    tr.innerHTML = `<td>${r.t}</td><td>${esc(r.name)}</td><td>${r.type}</td><td><span class="badge b-${r.result}">${r.result}</span></td><td><span class="badge b-${r.upstream}">${r.upstream}</span></td><td>${r.ms.toFixed(2)}</td>`;
+    tb.prepend(tr);
+  }
+  while (tb.children.length > 60) tb.lastChild.remove();
+}
+function addLogs(list) {
+  const el = $("#log");
+  for (const l of list) {
+    const d = document.createElement("div"); d.className = l.kind;
+    d.innerHTML = `<time>${l.t}</time><span class="i"></span><span>${esc(l.text)}</span>`;
+    el.prepend(d);
+    if (/PRIMARY marked DOWN/.test(l.text)) markers.push({q:l.qseq, label:"primary DOWN", col:"#A9423B"});
+    else if (/PRIMARY is UP again/.test(l.text)) markers.push({q:l.qseq, label:"switch back", col:"#4F8A63"});
+    else if (/PRIMARY test server STOPPED/.test(l.text)) markers.push({q:l.qseq, label:"primary stopped", col:"#B77459"});
+  }
+  while (el.children.length > 80) el.lastChild.remove();
+  if (markers.length > 30) markers.splice(0, markers.length - 30);
+}
+
+/* ---------- chart (log scale, canvas) ---------- */
+function drawChart() {
+  const cv = $("#chart"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 250;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const L = 52, R = 10, T = 10, B = 24, N = 120, lo = -1, hi = 4;
+  const y = ms => T + (1 - (Math.log10(Math.max(0.1, Math.min(10000, ms))) - lo) / (hi - lo)) * (H - T - B);
+  g.font = "11px system-ui"; g.textBaseline = "middle";
+  for (let e = lo; e <= hi; e++) {
+    const yy = y(Math.pow(10, e)); g.strokeStyle = "#DACAB1"; g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
+    g.fillStyle = "#8D9496"; g.textAlign = "right"; g.fillText(e < 0 ? "0.1 ms" : e < 3 ? Math.pow(10, e) + " ms" : (Math.pow(10, e) / 1000) + " s", L - 8, yy);
+  }
+  const data = rows.slice(-N); if (!data.length) { g.fillStyle = "#8D9496"; g.textAlign = "center"; g.fillText("waiting for queries ...", W / 2, H / 2); return; }
+  const x = i => L + (i + 0.5) / N * (W - L - R);
+  const off = N - data.length;
+  const first = data[0].seq, last = data[data.length - 1].seq;
+  let lastLabelX = -99;
+  for (const m of markers) {          // event markers
+    if (m.q < first - 1 || m.q > last) continue;
+    let idx = 0; for (let i = 0; i < data.length; i++) if (data[i].seq <= m.q) idx = i + 1;
+    const xx = L + (off + idx) / N * (W - L - R);
+    g.strokeStyle = m.col; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, H - B); g.stroke(); g.setLineDash([]);
+    if (xx - lastLabelX > 16) { g.save(); g.translate(xx - 4, T + 4); g.rotate(-Math.PI / 2); g.fillStyle = m.col; g.textAlign = "right"; g.fillText(m.label, 0, 0); g.restore(); lastLabelX = xx; }
+  }
+  g.strokeStyle = "#A7B2B6"; g.lineWidth = 1; g.beginPath();
+  data.forEach((r, i) => { const px = x(off + i), py = y(r.ms); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
+  data.forEach((r, i) => { g.fillStyle = COL[r.result] || "#8D9496"; g.beginPath(); g.arc(x(off + i), y(r.ms), 3.6, 0, 7); g.fill(); });
+  g.fillStyle = "#8D9496"; g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillText("older", L, H - 6); g.textAlign = "right"; g.fillText("newest queries →", W - R, H - 6);
+}
+window.addEventListener("resize", drawChart);
+
+/* ---------- diagram animation ---------- */
+const P = {c:[150,100], f:[300,100], fr:[480,100], p:[630,42], b:[630,158]};
+let running = 0;
+function flash(r) {
+  if (running > 7) return;
+  const col = r.result === "FAIL" ? "#A9423B" : r.result === "REFUSED" ? "#8D9496" : r.upstream === "CACHE" ? "#4F8A63" : r.upstream === "BACKUP" ? "#B77459" : "#526971";
+  let pts;
+  if (r.upstream === "CACHE" || r.result === "REFUSED") pts = [P.c, P.f, P.c];
+  else if (r.result === "FAIL") pts = [P.c, P.f, P.fr, P.p, P.fr, P.f, P.c];
+  else { const u = r.upstream === "BACKUP" ? P.b : P.p; pts = [P.c, P.f, P.fr, u, P.fr, P.f, P.c]; }
+  const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  dot.setAttribute("r", 6); dot.setAttribute("fill", col); dot.setAttribute("opacity", .95); $("#dots").appendChild(dot);
+  const segs = []; let total = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); segs.push(d); total += d; }
+  const dur = Math.min(1100, 450 + total * 1.0), t0 = performance.now(); running++;
+  (function step(now) {
+    const k = Math.min(1, (now - t0) / dur); let dist = k * total, i = 0;
+    while (i < segs.length - 1 && dist > segs[i]) { dist -= segs[i]; i++; }
+    const a = pts[i], b = pts[i + 1], f = segs[i] ? dist / segs[i] : 1;
+    dot.setAttribute("cx", a[0] + (b[0] - a[0]) * f); dot.setAttribute("cy", a[1] + (b[1] - a[1]) * f);
+    if (k < 1) requestAnimationFrame(step); else { dot.remove(); running--; }
+  })(t0);
+}
+
+/* ---------- jobs + results ---------- */
+function handleJob(j) {
+  $("#j-status").textContent = j.running ? `running: ${j.name} ...` : (j.exit === null ? "" : (j.exit === 0 ? "finished OK" : `finished with exit code ${j.exit}`));
+  for (const id of ["j-verify","j-quick","j-plot"]) $("#" + id).disabled = j.running || (state && state.demo.running);
+  if (j.lines.length) {
+    const t = $("#term"); if (lastJ === 0) t.textContent = "";
+    for (const line of j.lines) {
+      const sp = document.createElement("span");
+      sp.className = /\[PASS\]|PASS /.test(line) ? "pass" : /\[FAIL\]|FAIL|Traceback/.test(line) ? "fail" : line.startsWith("$") ? "cmd" : "";
+      sp.textContent = line + "\n"; t.appendChild(sp);
+    }
+    lastJ = j.n; t.scrollTop = t.scrollHeight;
+  }
+  if (!j.running && j.exit !== null && lastJ > 0 && !j._done) { if (!window._jobDone) { window._jobDone = true; loadResults(true); } }
+  if (j.running) window._jobDone = false;
+}
+$("#j-verify").onclick = () => { lastJ = 0; api({action:"job", kind:"verify"}); };
+$("#j-quick").onclick = () => { lastJ = 0; api({action:"job", kind:"quick"}); };
+$("#j-plot").onclick = () => { lastJ = 0; api({action:"job", kind:"plot"}); };
+
+async function loadResults(force) {
+  const files = (await (await fetch("/api/results")).json()).files;
+  const key = files.join("|") + (force ? Date.now() : "");
+  if (key === resFiles && !force) return; resFiles = key;
+  const pngs = files.filter(f => f.endsWith(".png")), mds = files.filter(f => f.endsWith(".md"));
+  $("#gallery").innerHTML = pngs.length ? pngs.map(f => `<figure><img src="/results/${f}?t=${Date.now()}" alt="${f}" loading="lazy"></figure>`).join("") : `<span class="sub">No graphs yet - run the experiments first.</span>`;
+  for (const img of document.querySelectorAll(".gallery img")) img.onclick = () => { $("#lb-img").src = img.src; $("#lb").classList.add("show"); };
+  let html = "";
+  for (const f of mds) html += mdToHtml(await (await fetch("/results/" + f + "?t=" + Date.now())).text());
+  $("#tables").innerHTML = html || `<span class="sub">No tables yet.</span>`;
+}
+function mdToHtml(md) {
+  const lines = md.trim().split("\n"); let out = "", head = true;
+  for (const l of lines) {
+    if (l.startsWith("**")) out += `<h4>${esc(l.replace(/\*/g, ""))}</h4><table>`;
+    else if (l.startsWith("|---")) continue;
+    else if (l.startsWith("|")) { const cells = l.split("|").slice(1, -1).map(c => c.trim()); out += "<tr>" + cells.map(c => head ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`).join("") + "</tr>"; head = false; }
+  }
+  return out + "</table>";
+}
+$("#lb").onclick = () => $("#lb").classList.remove("show");
+
+poll();
+</script>
+</body>
+</html>
