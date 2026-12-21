@@ -39,7 +39,7 @@ import webbrowser
 from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dnslib import DNSRecord, QTYPE, RCODE
 
@@ -50,7 +50,6 @@ from stats_cli import percentile
 from test_server import TestDNSServer
 
 WEB_DIR = config.PROJECT_ROOT / "gui_web"
-ZONE = config.default_zone()
 HTTP_HOST = "127.0.0.1"
 
 
@@ -72,6 +71,7 @@ class App:
         self.opts = {"cache": True, "coalesce": True}
 
         self.lock = threading.RLock()
+        self.session = str(time.time_ns())
         self.seq = 0                                   # sequence number of the newest query row
         self.rows: deque = deque(maxlen=800)           # recent query rows
         self.log_seq = 0
@@ -80,6 +80,7 @@ class App:
         self.by_upstream = Counter()                   # CACHE / PRIMARY / BACKUP / NONE
         self.times: deque = deque(maxlen=20000)        # ms of all non-REFUSED queries
         self.by_client: dict = {}                      # "ip:port" -> row (to label the query console result)
+        self.view_id = 0
         self._mseen = 0                                # manager events already turned into log lines
         self.job = {"name": "", "running": False, "lines": [], "exit": None}
         self.demo = {"name": "", "running": False}
@@ -104,8 +105,10 @@ class App:
                     _t, client, name, qtype, result, upstream, ms = ev
                     wall = time.time() - (time.perf_counter() - _t)       # when the query really finished
                     with self.lock:
+                        if fwd is not self.fwd:
+                            continue
                         self.seq += 1
-                        row = {"seq": self.seq, "t": time.strftime("%H:%M:%S", time.localtime(wall)) + f".{int(wall * 1000) % 1000:03d}",
+                        row = {"seq": self.seq, "at": wall, "t": time.strftime("%H:%M:%S", time.localtime(wall)) + f".{int(wall * 1000) % 1000:03d}",
                                "client": client, "name": name, "type": qtype, "result": result,
                                "upstream": upstream, "ms": round(ms, 3)}
                         self.rows.append(row)
@@ -153,9 +156,7 @@ class App:
         with self.lock:
             self.fwd = fwd
             self._mseen = 0
-            self.counts.clear()
-            self.by_upstream.clear()
-            self.times.clear()
+            self.reset_view()
         self.say("info", f"Forwarder started on UDP {self.fwd_port} (cache {'ON' if self.opts['cache'] else 'OFF'}, "
                          f"coalescing {'ON' if self.opts['coalesce'] else 'OFF'})")
 
@@ -187,12 +188,21 @@ class App:
         try:
             sock.bind((config.HOST, 0))
             client = f"{config.HOST}:{sock.getsockname()[1]}"
+            with self.lock:
+                self.by_client.pop(client, None)   # ephemeral ports may be reused
             t0 = time.perf_counter()
             sock.sendto(request.pack(), (config.HOST, self.fwd_port))
             while True:
-                data, _ = sock.recvfrom(config.MAX_UDP_SIZE)
+                sock.settimeout(max(0.001, timeout - (time.perf_counter() - t0)))
+                data, source = sock.recvfrom(config.MAX_UDP_SIZE)
+                if time.perf_counter() - t0 > timeout:
+                    raise socket.timeout
+                if source != (config.HOST, self.fwd_port):
+                    continue
                 reply = DNSRecord.parse(data)
-                if reply.header.id == request.header.id:
+                if (reply.header.qr and reply.header.id == request.header.id
+                        and len(reply.questions) == 1 and reply.q.qname == request.q.qname
+                        and reply.q.qtype == request.q.qtype and reply.q.qclass == request.q.qclass):
                     break
             ms = (time.perf_counter() - t0) * 1000
         except socket.timeout:
@@ -203,17 +213,20 @@ class App:
             return out
         finally:
             sock.close()
-        out.update(ok=True, ms=round(ms, 3), rcode=RCODE[reply.header.rcode], id=request.header.id,
+        out.update(ok=True, ms=round(ms, 3), rcode=RCODE[reply.header.rcode], id=request.header.id, reply_id=reply.header.id,
                    answers=[{"name": str(rr.rname).rstrip("."), "type": QTYPE[rr.rtype], "ttl": rr.ttl,
                              "data": str(rr.rdata)} for rr in reply.rr])
-        expected = ZONE.get(name.lower(), {}).get(qtype)
+        expected = self.servers["primary"].get_record(name, qtype)
         out["matches_zone"] = (expected is not None and [a["data"] for a in out["answers"]] == [expected]) \
             if out["answers"] else None
         for _ in range(25):                              # wait up to 0.5 s for the forwarder's own record
-            row = self.by_client.get(client)
-            if row:
-                out["result"], out["upstream"] = row["result"], row["upstream"]
-                break
+            with self.lock:
+                row = self.by_client.get(client)
+                if row and row["name"].lower() == name.lower() and row["type"] == qtype:
+                    out.update(result=row["result"], upstream=row["upstream"], seq=row["seq"])
+                    # Enrich dashboard client responses without altering the DNS packet or CSV.
+                    row["response"] = dict(out)
+                    break
             time.sleep(0.02)
         return out
 
@@ -239,6 +252,8 @@ class App:
     def reset_view(self) -> None:
         with self.lock:
             self.rows.clear()
+            self.by_client.clear()
+            self.view_id += 1
             self.counts.clear()
             self.by_upstream.clear()
             self.times.clear()
@@ -276,6 +291,8 @@ class App:
     def run_demo(self, which: str) -> None:
         if self.demo["running"]:
             return
+        if which not in ("cache", "failover"):
+            raise ValueError("Unknown demonstration")
         self._cancel.clear()
         self.demo = {"name": which, "running": True}
         target = {"failover": self._demo_failover, "cache": self._demo_cache}[which]
@@ -301,8 +318,8 @@ class App:
 
     def _demo_cache(self) -> None:
         self._ensure_running()
-        self.servers["primary"].set_delay_ms(80)
-        self.say("demo", "CACHE DEMO - upstream delay set to 80 ms. First query = MISS (asks upstream), the next ones = HIT (from the cache, TTL counts down).")
+        self.servers["primary"].set_delay_ms(50)
+        self.say("demo", "CACHE DEMO - upstream delay set to 50 ms. First query = MISS (asks upstream), the next ones = HIT (from the cache, TTL counts down).")
         if self.fwd.cache is not None:
             self.fwd.cache.clear()
         else:
@@ -310,10 +327,13 @@ class App:
         for _ in range(6):
             self._demo_query("test5.lab")
             self._sleep(0.8)
-        self.say("good", "Cache demo finished: a HIT is hundreds of times faster than a MISS.")
+        self.say("info", "Cache demo finished. Compare the measured miss and hit times in query history.")
 
     def _demo_failover(self) -> None:
         self._ensure_running()
+        if self.fwd.manager.primary_down():
+            self.say("warn", "Wait for the next health probe to restore primary routing, then retry.")
+            return
         pri, bak = self.servers["primary"], self.servers["backup"]
         pri.set_delay_ms(20)
         bak.set_delay_ms(60)
@@ -350,7 +370,7 @@ class App:
         for _ in range(4):
             self._demo_query(nxt(), fresh=True)
             self._sleep(0.5)
-        self.say("good", "Failover demo finished: queries kept being answered correctly during the outage.")
+        self.say("info", "Failover demo finished. Review the response path and failure count.")
 
     def run_burst(self, clients: int = 50, per_client: int = 20) -> None:
         if self.demo["running"]:
@@ -370,6 +390,8 @@ class App:
             rng = random.Random(i)
             barrier.wait()
             for _ in range(per_client):
+                if self._cancel.is_set():
+                    return
                 nm = rng.choices(names, weights=[1 / (k + 1) for k in range(len(names))])[0]
                 qt = "A" if rng.random() < 0.7 else "AAAA"
                 r = self.query(nm, qt, timeout=5)
@@ -384,9 +406,10 @@ class App:
         for t in threads:
             t.join()
         wall = time.perf_counter() - t0
+        self._check_cancel()
         wrong = sum(1 for ok, _ in results if not ok)
         avg = sum(ms for _, ms in results) / max(1, len(results))
-        self.say("good" if wrong == 0 else "bad",
+        self.say("good" if wrong == 0 and len(results) == clients * per_client else "bad",
                  f"Burst finished: {len(results)} queries, {wrong} wrong/missing, average {avg:.1f} ms, "
                  f"{len(results) / wall:.0f} queries/s")
 
@@ -465,7 +488,9 @@ class App:
             total = sum(counts.values())
             lookups = counts.get("HIT", 0) + counts.get("MISS", 0) + counts.get("FAIL", 0)
             m = fwd.manager.snapshot() if fwd else None
-            cache = fwd.cache.stats() if (fwd and fwd.cache) else None
+            if fwd and fwd.cache is not None:
+                fwd.cache.purge_expired()
+            cache = fwd.cache.stats() if (fwd and fwd.cache is not None) else None
             state = {
                 "servers": {r: {"running": s.is_running(), "port": s.port, **s.settings(), **s.stats()}
                             for r, s in self.servers.items()},
@@ -481,8 +506,9 @@ class App:
                           "hit_ratio": counts.get("HIT", 0) / lookups if lookups else 0.0,
                           "avg_ms": sum(times) / len(times) if times else 0.0,
                           "median_ms": percentile(times, 50), "p95_ms": percentile(times, 95)},
-                "rows": [r for r in self.rows if r["seq"] > since_q],
-                "seq": self.seq,
+                "rows": [dict(r) for r in self.rows if r["seq"] > since_q],
+                "seq": self.seq, "view_id": f"{self.session}-{self.view_id}", "now": time.time(),
+                "recent": [dict(r) for r in list(self.rows)[-10:]],
                 "logs": [l for l in self.logs if l["id"] > since_log],
                 "log_seq": self.log_seq,
                 "demo": self.demo,
@@ -525,15 +551,18 @@ def make_handler(app: App):
             url = urlparse(self.path)
             if url.path in ("/", "/index.html"):
                 return self._send(200, (WEB_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if url.path in ("/dashboard.js", "/dashboard.css"):
+                mime = "text/javascript" if url.path.endswith(".js") else "text/css"
+                return self._send(200, (WEB_DIR / url.path[1:]).read_bytes(), mime + "; charset=utf-8")
             if url.path == "/api/state":
                 q = parse_qs(url.query)
                 num = lambda k: int((q.get(k) or ["0"])[0])
                 return self._json(app.snapshot(num("q"), num("l"), num("j")))
             if url.path == "/api/results":
-                files = sorted(p.name for p in config.RESULTS_DIR.glob("*") if p.suffix in (".png", ".md"))
+                files = sorted(p.name for p in config.RESULTS_DIR.glob("*") if p.suffix in (".png", ".md", ".csv"))
                 return self._json({"files": files})
             if url.path.startswith("/results/"):
-                target = (config.RESULTS_DIR / Path(url.path[len("/results/"):]).name)
+                target = (config.RESULTS_DIR / Path(unquote(url.path[len("/results/"):])).name)
                 if target.is_file() and target.suffix in (".png", ".md", ".csv"):
                     ctype = mimetypes.guess_type(target.name)[0] or "text/plain"
                     return self._send(200, target.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
@@ -558,6 +587,8 @@ def make_handler(app: App):
 def handle_action(app: App, req: dict) -> dict:
     act = req.get("action")
     role = req.get("role")
+    if app.job["running"] or (app.demo["running"] and act != "demo_stop"):
+        return {"ok": False, "error": "Wait for the current run to finish."}
     if act == "server_toggle":
         (app.stop_server if app.servers[role].is_running() else app.start_server)(role)
     elif act == "server_set":
@@ -584,7 +615,11 @@ def handle_action(app: App, req: dict) -> dict:
             return {"ok": False, "error": "use one of the test names, e.g. test3.lab"}
         app.set_record(name, str(req["ip"]).strip())
     elif act == "query":
+        if app.fwd is None:
+            return {"ok": False, "error": "Start the forwarder in Settings first."}
         qtype = str(req.get("type", "A")).upper()
+        if qtype not in ("A", "AAAA", "MX"):
+            raise ValueError("Choose A, AAAA or MX")
         return app.query(str(req["name"]), qtype)
     elif act == "demo":
         app.run_demo(req["which"])
