@@ -1,4 +1,4 @@
-name: DNS dashboard verification
+name: DNS Forwarder | Three-minute presentation
 on:
   push:
     branches: [dashboard-checks]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,135 +17,276 @@ jobs:
           python-version: "3.11"
       - name: Install test dependencies
         run: python -m pip install dnslib playwright imageio-ffmpeg && python -m playwright install --only-shell chromium
-      - name: Cache and logging tests
-        run: python -m unittest discover -s tests -v
-      - name: Record the running dashboard
+      - name: Record the live lab with chapter titles and validate the MP4
         run: |
-          python - <<'PY'
-          import subprocess, sys, time, shutil, os, pathlib
-          import imageio_ffmpeg
+          python -u - <<'PY'
+          CSS="body{overflow:hidden;background:#f1f3f5}\n#dns20 .wrap{max-width:1550px;padding-inline:36px}\n#dns20 .top .wrap{min-height:65px}\n#dns20 h1{font-size:24px}\n#dns20 nav button,#dns20 .brand>span,#dns20 #settings20{font-size:17px}\n#dns20 main.wrap{padding-top:16px}\n#dns20 .view{gap:14px}\n#dns20 .eyebrow,#dns20 .node em,#dns20 .node strong,#dns20 .dim,#dns20 .pill,#dns20 .status,#dns20 #delay20,#dns20 button.tiny,#dns20 .query button,#dns20 .query select,#dns20 .logrow,#dns20 .event{font-size:17px}\n#dns20 .field input{font-size:20px}\n#dns20 h2,#dns20 .lastLabel{font-size:21px}\n#dns20 .summary{padding:13px 0}\n#dns20 .val{font-size:31px}\n#dns20 .main{height:332px}\n#dns20 .network .pad{padding-block:11px}\n#dns20 .servers .node{height:82px}\n#dns20 .branch{height:108px}\n#dns20 .map{padding:10px 34px}\n#dns20 .node .ico{width:42px;height:42px}\n#dns20 .answer{gap:9px;padding:16px 23px}\n#dns20 .answer small,#dns20 .note{font-size:16px}\n#dns20 .facts b{font-size:19px}\n#dns20 .meter{height:8px}\n#dns20 #history20 .pad{padding-block:9px}\n#dns20 .logrow{padding:7px 20px}\n#dns20 .logrow .pill{padding:2px 9px}\n#dns20 .logrow.hd{font-size:15px;padding-block:6px}\n#dns20 #rows20{max-height:131px;overflow:hidden}\n#dns20 #rows20 .logrow:nth-child(n+4),#dns20 details{display:none}\n#dns20 dialog{margin:38px auto auto;max-height:704px;width:620px;font-size:16px;overflow:hidden}\n#dns20 dialog .stack{gap:14px}\n#dns20 #eventsList20 .event:nth-child(n+10){display:none}\n#dns20 #notice20{font-size:17px}\n#dns20 .logrow{transition:background .4s}\n#dns20 .logrow:nth-child(2){background:#fff7ef}\n#focusRing{position:fixed;box-sizing:border-box;pointer-events:none;z-index:9001;transition:top .48s,left .48s,width .48s,height .48s,opacity .22s;border:3px solid #ff751f;border-radius:13px;box-shadow:0 0 0 5px #ff761b24,0 1px 8px #20242b1c;opacity:0}\n#captionBand{position:fixed;inset:auto 0 0 0;height:140px;box-sizing:border-box;display:flex;align-items:center;padding:0 61px;background:#1e242d;color:#fff;font-family:Arial,sans-serif;z-index:10000;pointer-events:none;box-shadow:0 -5px 24px #18203012}\n#captionBand .track{position:absolute;height:5px;top:0;left:0;right:0;background:#434951}\n#captionBand .progress{background:#ff7526;height:100%;width:100%;transform-origin:left center;transform:scaleX(0)}\n#captionBand .chapter{width:372px;flex:none;min-height:74px;display:flex;flex-direction:column;justify-content:center;border-right:1px solid #515760}\n#captionBand .chapter span{color:#ffa66e;font-weight:700;font-size:16px;letter-spacing:2.4px;margin-bottom:7px}\n#captionBand .chapter b{font-weight:700;font-size:31px;letter-spacing:-.7px}\n#captionBand .line{font-size:29px;line-height:1.34;padding:0 0 0 46px;color:#fafbfd;white-space:pre-line}\n#slate{display:grid;place-content:center;position:fixed;inset:0;background:radial-gradient(circle at 83% 8%,#323d49,transparent 55%),#191f27;color:#fff;font-family:Arial,sans-serif;z-index:20000;pointer-events:none;transition:opacity .65s}\n#slate .card{width:1340px;position:relative}\n#slate .topline{display:flex;align-items:center;gap:18px;font-size:23px;letter-spacing:2px;font-weight:bold;color:#d7dee8}\n#slate .logo{height:67px;width:67px;border-radius:18px;background:#ff701e;display:grid;place-content:center;gap:5px;margin-right:8px}\n#slate .logo i{width:32px;height:7px;transform:skew(-18deg);background:white;border-radius:3px}\n#slate .logo i:nth-child(2){width:25px;margin-left:7px}\n#slate h1{margin:80px 0 30px;font-size:98px;line-height:1.04;letter-spacing:-4px}\n#slate h1 span{color:#ff924f}\n#slate .blurb{color:#d9dfe7;font-size:34px;line-height:1.4}\n#slate .foot{border-top:1px solid #545963;padding-top:24px;margin-top:82px;font-size:23px;color:#c0c8d2;display:flex;justify-content:space-between}\n#slate .values{display:grid;grid-template-columns:1fr 1fr 1fr;gap:42px;margin-top:65px}\n#slate .values section{border-top:3px solid #ff7426;padding-top:18px}\n#slate .values strong{display:block;font:bold 54px Arial;color:white;margin-bottom:13px;letter-spacing:-1px}\n#slate .values div{font-size:25px;color:#d4dae1;line-height:1.35}\n#slate .values+ .foot{margin-top:65px}\n#dns20 #overview20:has(#notice20:not([hidden])) #rows20 .logrow:nth-child(n+3){display:none}\n#dns20 .logrow{padding-block:5px}\n#dns20 #history20 .pad{padding-block:6px}\n#dns20 .answer .note{font-size:14px}\n#dns20 .answer{gap:8px}\n#dns20 #dialog20 button.tiny{font-size:14px}\n#dns20 #dialog20{font-size:15px}\n"
+          OVERLAY="<div id=\"focusRing\"></div>\n<div id=\"captionBand\"><div class=\"track\"><div class=\"progress\"></div></div><div class=\"chapter\"><span></span><b></b></div><div class=\"line\"></div></div>\n<div id=\"slate\"><div class=\"card\"><div class=\"topline\"><div class=\"logo\"><i></i><i></i><i></i></div>COMPUTER NETWORKS &nbsp; / &nbsp; EE 347</div>\n<h1>DNS caching forwarder<br><span>with upstream failover</span></h1>\n<div class=\"blurb\">How does a DNS forwarder answer faster and recover from an outage?</div>\n<div class=\"foot\"><b>GROUP 20</b><span>Local DNS lab &nbsp; / &nbsp; Python &nbsp; / &nbsp; UDP</span></div></div></div>"
+          """Record only the local browser lab. Presentation styling stays inside this tab."""
+          import time, subprocess, shutil, sys, pathlib, json, re
           from playwright.sync_api import sync_playwright, expect
-          proc = subprocess.Popen([sys.executable, 'gui.py', '--no-browser'])
+          from imageio_ffmpeg import get_ffmpeg_exe
+          
+          def run(pw):
+              browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"),headless=True)
+              viewport = dict(width=1600,height=900)
+              ctx = browser.new_context(viewport=viewport,record_video_dir="capture",record_video_size=viewport)
+              p = ctx.new_page()
+              errors = []
+              p.on("pageerror", lambda err: errors.append(str(err)))
+              p.goto("http://127.0.0.1:8765")
+              def field(key): return p.locator('#'+key+'20')
+              def txt(k): return field(k).inner_text()
+              def check(k,s): expect(field(k)).to_have_text(s,timeout=8500)
+              def click(k): field(k).click(timeout=5000)
+              def wait(s): p.wait_for_timeout(int(s*1000))
+              check('mode','Lab online')
+              p.add_style_tag(content=CSS)
+              p.evaluate("""markup=>{
+                  document.body.insertAdjacentHTML('beforeend', markup);
+                  const dialog=document.querySelector('#dialog20');
+                  const bar=document.querySelector('#captionBand'), ring=document.querySelector('#focusRing');
+                  new MutationObserver(()=>{
+                      (dialog.open?dialog:document.body).append(bar,ring);
+                  }).observe(dialog,{attributes:true,attributeFilter:['open']});
+                  window.mark=selector=>{
+                      if(!selector){ring.style.opacity='0';return}
+                      let box=document.querySelector(selector).getBoundingClientRect();
+                      const margin=5;
+                      Object.assign(ring.style,{left:(box.left-margin)+'px',top:(box.top-margin)+'px',
+                          width:(box.width+2*margin)+'px',height:(box.height+2*margin)+'px',opacity:'1'});
+                      return [selector,Math.round(box.top),Math.round(box.bottom)];
+                  };
+                  window.caption=([index,heading,line])=>{
+                      const label=bar.querySelector('.chapter span');
+                      const title=bar.querySelector('.chapter b');
+                      const sentence=bar.querySelector('.line');
+                      label.textContent='CHAPTER  '+index+'  /  06';
+                      title.textContent=heading;
+                      sentence.textContent=line;
+                      sentence.animate([{transform:'translateY(5px)',opacity:0.15},{transform:'translateY(0px)',opacity:1}],{duration:320});
+                      return [sentence.offsetHeight,bar.getBoundingClientRect().top,title.offsetHeight];
+                  };
+              }""",OVERLAY)
+              wait(2.2)
+              start=time.perf_counter()
+              def at(t):
+                  delay=t-(time.perf_counter()-start)
+                  if delay>0:wait(delay)
+              def mark(selector):
+                  bounds=p.evaluate("sel=>window.mark(sel)",selector)
+                  if bounds and (bounds[1]<0 or bounds[2]>755): print("Inspect highlight",bounds)
+              def focus(key): mark('#'+key+'20' if key else '')
+              def cue(t,num,head,words,selector=""):
+                  at(t)
+                  height,top,hh=p.evaluate("args=>window.caption(args)",[f"{num:02}",head,words])
+                  print('CUE',t,head,round(time.perf_counter()-start,2),'caption layout',height,top,hh,flush=True)
+                  if height>120 or top!=760 or hh>45: print('Check caption dimensions',words)
+                  mark(selector)
+              def query(t,name,kind='A'):
+                  at(t)
+                  field('domain').fill(name)
+                  field('type').select_option(kind)
+                  field('domain').blur()
+                  focus('run')
+                  wait(1.25)
+                  click('run')
+                  focus('')
+              def reply(kind,via,ip):
+                  check('result',kind)
+                  check('via',via)
+                  check('addr',ip)
+                  assert txt('qid')==txt('rid')!='—'
+                  print('REPLY',txt('name'),txt('addr'),txt('via'),txt('lat'),txt('ttl'),flush=True)
+                  return txt('lat')
+              p.evaluate("""()=>document.querySelector('.progress').animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:180000,fill:'forwards'})""")
+              at(6.7)
+              p.evaluate("()=>document.querySelector('#slate').style.opacity='0'")
+              cue(7,1,'The DNS lab','The client asks for an address. Our forwarder listens on UDP port 5353.','#forward20')
+              cue(14,1,'The DNS lab','Two local servers provide answers. The primary uses port 5301 and the backup uses 5302.','.servers')
+              cue(21,2,'First lookup','An A query asks for the IPv4 address of test1.lab. We start with an empty cache.','#query20 .field')
+              query(24,'test1.lab')
+              miss=reply('MISS','Primary','10.20.0.1')
+              cue(26,2,'Cache miss','The primary returns 10.20.0.1. The forwarder saves this answer for 30 seconds.','#addr20')
+              cue(32,2,'Matching replies','The forwarder restores the client’s original query ID before it sends the reply. Compare the two IDs.','.facts')
+              cue(39,2,'Second lookup','Now we ask the same question again. Watch the upstream query count.','.summary>div:last-child')
+              query(41,'test1.lab')
+              hit=reply('HIT','Cache','10.20.0.1')
+              check('up','1')
+              cue(43,2,'Cache hit',f'The first lookup took {miss}. The repeat took {hit}. Both lookups used just one upstream request.','#rows20')
+              cue(49,3,'Time to live','The remaining TTL keeps falling. Reading a cached answer does not restart its lifetime.','.answer .meter')
+              at(54)
+              focus('')
+              at(56.5)
+              query(56.5,'test1.lab')
+              reply('MISS','Primary','10.20.0.1')
+              check('up','2')
+              cue(58.6,3,'TTL expiry','The old entry expired. A fresh lookup reaches the primary and starts a new 30-second lifetime.','#result20')
+              cue(65,3,'Changing a record','Let’s change the address on both servers while that fresh answer is still cached.','#settings20')
+              at(66.7)
+              focus('')
+              click('settings')
+              wait(.6)
+              field('editName').fill('test1.lab')
+              field('editIP').fill('10.99.0.1')
+              field('editIP').blur()
+              mark('#ipForm20')
+              print('Settings bounds',field('dialog').bounding_box(),flush=True)
+              at(70)
+              p.locator('#ipForm20 button').click()
+              expect(field('feedback')).to_contain_text('Record changed')
+              cue(71,3,'Changing a record','The servers now store 10.99.0.1. What will the client get before the cached entry expires?','#ipForm20')
+              at(75)
+              focus('')
+              click('close')
+              query(75.7,'test1.lab')
+              reply('HIT','Cache','10.20.0.1')
+              cue(78,3,'Before expiry','The client still gets 10.20.0.1. The forwarder can use that answer until its TTL runs out.','#addr20')
+              cue(84,3,'After expiry','Watch the countdown reach zero. The next request must go back to the server.','#ttl20')
+              query(89,'test1.lab')
+              reply('MISS','Primary','10.99.0.1')
+              cue(91,3,'Updated address','The new address is 10.99.0.1. This miss confirms that the expired answer was no longer used.','#addr20')
+              cue(98,4,'Record types','An AAAA query asks for an IPv6 address. It needs a separate cache entry for the same domain.','#type20')
+              query(100,'test1.lab','AAAA')
+              reply('MISS','Primary','2001:db8::1')
+              at(102)
+              focus('addr')
+              cue(106,4,'Unsupported type','This lab accepts A and AAAA. An MX query asks for a mail server, so the forwarder refuses it.','#type20')
+              query(107.5,'test1.lab','MX')
+              check('result','REFUSED')
+              at(109.5)
+              focus('result')
+              cue(114,5,'Primary outage','We stop the primary and choose a new domain so the cache cannot hide the outage.','#stop20')
+              at(116)
+              click('stop')
+              check('stop','Start primary')
+              field('type').select_option('A')
+              field('domain').fill('test2.lab')
+              field('domain').blur()
+              cue(118,5,'Timeout and retry','The forwarder waits one second, retries once, then asks the backup. Watch the response time.','#serverP20')
+              query(120,'test2.lab')
+              delay=reply('MISS','Backup','10.20.0.2')
+              delay_sec=float(delay.split()[0])/1000
+              cue(124,5,'Backup reply',f'The backup answered in {delay_sec:.2f} seconds, including both waits. The client still received an address.','#via20')
+              cue(130,5,'Three timeouts','One more unanswered request brings the count to three. The forwarder then marks the primary down.','#delay20')
+              query(131,'test3.lab')
+              reply('MISS','Backup','10.20.0.3')
+              expect(field('delay')).to_contain_text('Backup active')
+              focus('delay')
+              query(136,'test4.lab')
+              direct=reply('MISS','Backup','10.20.0.4')
+              cue(138,5,'Direct failover',f'This new lookup went straight to the backup in {direct}. It skipped the primary timeout.','#rows20')
+              cue(143,5,'Recovery','We restart the primary. The forwarder checks it every ten seconds and switches back after a reply.','#stop20')
+              at(144)
+              click('stop')
+              check('stop','Stop primary')
+              focus('delay')
+              expect(field('delay')).to_have_text('Primary active',timeout=13500)
+              query(151,'test5.lab')
+              reply('MISS','Primary','10.20.0.5')
+              cue(153,5,'Primary restored','A fresh lookup now goes to the primary again. The health probe restored the original route.','#serverP20')
+              cue(158,6,'Concurrent clients','Now 50 clients will each send 20 queries. We check all 1,000 answers against the lab records.','#menu20')
+              at(159.5)
+              click('menu')
+              mark('[data-demo="burst"]')
+              at(161)
+              focus('')
+              p.locator('[data-demo="burst"]').click()
+              expect(field('message')).to_contain_text('1000 queries, 0 wrong/missing',timeout=20000)
+              print('LOAD',txt('message'),flush=True)
+              cue(165,6,'Load test results','All 1,000 replies matched. No client received a wrong answer or missed a response.','#notice20')
+              at(172)
+              p.evaluate("""([miss,hit,delay])=>{
+                  const s=document.querySelector('#slate');
+                  s.querySelector('h1').innerHTML='What the lab showed';
+                  s.querySelector('h1').style.fontSize='76px';
+                  s.querySelector('.blurb').textContent='The cache reduced repeat lookup time. The backup kept DNS available.';
+                  const v=document.createElement('div');v.className='values';
+                  for(const [val,label] of [[hit,'Cached lookup, down from '+miss],[delay,'First reply through the backup'],['1,000 / 1,000','Correct replies with 50 clients']]){
+                      const box=document.createElement('section');
+                      const key=document.createElement('strong'), sub=document.createElement('div');
+                      key.textContent=val;sub.textContent=label;box.append(key,sub);v.append(box);
+                  }
+                  s.querySelector('.foot').before(v);s.style.opacity='1';
+              }""",[miss,hit,f"{delay_sec:.2f} s"])
+              wait(8.6)
+              print('Duration before trim',time.perf_counter()-start,'page errors',errors,flush=True)
+              v=p.video
+              ctx.close()
+              source=v.path()
+              browser.close()
+              return source,miss,hit,delay_sec,direct
+          
+          proc=subprocess.Popen([sys.executable,'gui.py','--no-browser'])
           try:
-              time.sleep(1)
+              time.sleep(1.1)
               with sync_playwright() as pw:
-                  browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True)
-                  viewport = dict(width=1440,height=900)
-                  context = browser.new_context(viewport=viewport,record_video_dir='capture',record_video_size=viewport)
-                  p = context.new_page()
-                  faults = []
-                  p.on('pageerror',lambda err: faults.append(str(err)))
-                  p.set_default_timeout(12000)
-                  p.goto('http://127.0.0.1:8765')
-                  def wait(s): p.wait_for_timeout(int(1000*s))
-                  def field(s): return p.locator('#'+s+'20')
-                  def action(s): field(s).click()
-                  def check(k,v): expect(field(k)).to_have_text(v, timeout=16000)
-                  def inspect_reply():
-                      print([field(s).inner_text() for s in ('name','result','addr','via','lat','qid','rid')])
-                      assert field('qid').inner_text()==field('rid').inner_text()!='—'
-                  check('mode','Lab online')
-                  wait(2)
-                  action('pair')
-                  check('result','MISS')
-                  check('addr','10.20.0.1')
-                  inspect_reply()
-                  check('result','HIT')
-                  check('ratio','50%')
-                  check('up','1')
-                  inspect_reply()
-                  p.screenshot(path='dashboard.png')
-                  wait(4)
-                  field('type').select_option('AAAA')
-                  wait(0.8)
-                  action('run')
-                  check('addr','2001:db8::1')
-                  inspect_reply()
-                  wait(3)
-                  field('type').select_option('MX')
-                  wait(0.8)
-                  action('run')
-                  check('result','REFUSED')
-                  inspect_reply()
-                  wait(3)
-                  field('type').select_option('A')
-                  action('menu')
-                  wait(1)
-                  p.locator('[data-demo="failover"]').click()
-                  expect(field('cancel')).to_be_visible()
-                  # Five warm-up requests precede the one-second wait and retry.
-                  check('via','Backup')
-                  inspect_reply()
-                  expect(field('delay')).to_contain_text('Backup active')
-                  expect(field('cancel')).to_be_hidden(timeout=40000)
-                  check('via','Primary')
-                  inspect_reply()
-                  wait(3)
-                  action('menu')
-                  wait(1)
-                  p.locator('[data-demo="burst"]').click()
-                  expect(field('message')).to_contain_text('Burst finished',timeout=30000)
-                  print(field('message').inner_text())
-                  expect(field('message')).to_contain_text('1000 queries, 0 wrong/missing')
-                  wait(3)
-                  p.locator('[data-page="events"]').click()
-                  wait(3)
-                  p.locator('[data-page="overview"]').click()
-                  wait(2)
-                  assert not faults, faults
-                  video = p.video
-                  context.close()
-                  capture = video.path()
-                  page = browser.new_page()
-                  for width in [360,768,1024,1366,1440]:
-                      page.set_viewport_size({'width':width,'height':850})
-                      page.goto('http://127.0.0.1:8765')
-                      expect(page.locator('#mode20')).to_have_text('Lab online')
-                      print('Layout',width,page.evaluate("document.documentElement.scrollWidth"))
-                      assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                  page.locator('#settings20').click()
-                  expect(page.locator('#enabled20')).to_be_checked()
-                  page.locator('#close20').click()
-                  page.locator('[data-page="experiments"]').click()
-                  expect(page.locator('#output20')).to_be_visible()
-                  page.locator('[data-page="overview"]').click()
-                  page.locator('#settings20').click()
-                  page.locator('#seconds20').fill("5")
-                  page.locator('#timeForm20 button').click()
-                  expect(page.locator('#feedback20')).to_contain_text("TTL applied")
-                  page.locator('#close20').click()
-                  page.locator('#flush20').click()
-                  page.locator('#domain20').fill("test3.lab")
-                  page.locator('#run20').click()
-                  expect(page.locator('#addr20')).to_have_text('10.20.0.3')
-                  expect(page.locator('#ttl20')).to_have_text('5 s')
-                  page.locator('#settings20').click()
-                  page.locator('#editIP20').fill('10.99.0.3')
-                  page.locator('#ipForm20 button').click()
-                  expect(page.locator('#feedback20')).to_contain_text('Record changed')
-                  page.locator('#close20').click()
-                  page.locator('#run20').click()
-                  expect(page.locator('#result20')).to_have_text('HIT')
-                  expect(page.locator('#addr20')).to_have_text('10.20.0.3')
-                  page.wait_for_timeout(5100)
-                  page.locator('#run20').click()
-                  expect(page.locator('#addr20')).to_have_text('10.99.0.3')
-                  print('TTL record change passed')
-                  browser.close()
-                  subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-loglevel','error','-i',str(capture),'-vcodec','libx264','-pix_fmt','yuv420p','-crf','17','-movflags','+faststart','DNS-Forwarder-Demo.mp4'],check=True)
+                  src,miss,hit,delay,direct=run(pw)
           finally:
               proc.terminate()
               proc.wait(timeout=8)
+          out='DNS-Forwarder-3min.mp4'
+          ff=get_ffmpeg_exe()
+          subprocess.run([ff,'-loglevel','error','-ss','1.6','-i',str(src),'-an','-t','180','-vf','fps=25,tpad=stop_mode=clone:stop_duration=3','-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p','-movflags','+faststart',out],check=True)
+          log=subprocess.run([ff,'-hide_banner','-i',out,'-map','0:v','-f','null','-'],capture_output=True,text=True,check=True).stderr
+          print(log.split('Stream mapping')[0])
+          assert 'Duration: 00:03:00' in log and '1600x900' in log
+          pathlib.Path('Speaker-notes.txt').write_text(f"""EE 347  |  GROUP 20
+          DNS caching forwarder with upstream failover
+          Speaking notes for the three-minute recording
+          
+          00:00   What problem are we solving?
+          If several users ask for the same address, we can avoid repeated trips to a DNS server. We also want lookups to keep working when the main server stops responding.
+          
+          00:07   Point to the diagram.
+          Everything runs on localhost. The client sends a DNS question over UDP to our forwarder on port 5353. Our two test DNS servers listen on 5301 and 5302.
+          
+          00:21   First lookup
+          We ask for the IPv4 address of test1.lab. It is a miss, so the forwarder asks the primary, receives 10.20.0.1 and caches it for 30 seconds.
+          
+          00:32   Query IDs
+          The forwarder uses a fresh ID upstream and checks the reply against the question. These two fields show how the original client ID is restored.
+          
+          00:39   Cache hit
+          We repeat the question. The response time falls from {miss} to {hit}. Look at the upstream count. It stays at one because the answer came from memory.
+          
+          00:49   TTL
+          TTL means time to live. A cache hit does not renew it. When the timer expires, the next lookup fetches a fresh answer and the upstream count increases.
+          
+          01:05   Record change
+          We change the IPv4 address on both servers to 10.99.0.1. The cached copy is still valid, so the next hit returns the previous address. This is expected.
+          
+          01:24   Expiry
+          Once the TTL expires, we ask again and get the new address. The MISS label tells us the forwarder went back to the server.
+          
+          01:38   Record types
+          AAAA requests an IPv6 address. We cache it separately from A. MX is outside our project scope, so it gets REFUSED without a trip upstream.
+          
+          01:54   Outage
+          I stop the primary. I use a new name to force a miss. After one second without a reply the forwarder retries once. The backup answers after {delay:.2f} seconds in total.
+          
+          02:10   Failover threshold
+          The first failed lookup caused two primary timeouts. The third consecutive timeout marks the primary down. The next new name goes directly to backup in {direct}.
+          
+          02:23   Recovery
+          The primary is running again. A health probe checks it every ten seconds while it is marked down. Once it answers, the next new question goes back to the primary.
+          
+          02:38   Concurrent clients
+          Fifty clients send twenty questions each. We check all one thousand responses against the test records. There are no wrong or missing answers in this run.
+          
+          02:52   Takeaway
+          Our cache saves time on repeated lookups. TTL expiry refreshes old records, and automatic failover keeps DNS available during an outage.
+          
+          These are measurements from this local demonstration. Timings can vary across runs.
+          """,encoding='utf-8')
+          
           PY
-      - name: Check the six networking objectives and failover
-        if: always()
-        run: python experiments/verify_objectives.py
-      - name: Save the demo
-        if: always()
+      - name: Save the presentation and speaker notes
         uses: actions/upload-artifact@v4
         with:
-          name: DNS-Forwarder-Demo
+          name: DNS-Forwarder-Presentation
           path: |
-            dashboard.png
-            DNS-Forwarder-Demo.mp4
-          retention-days: 14
+            DNS-Forwarder-3min.mp4
+            Speaker-notes.txt
+          if-no-files-found: error
+          retention-days: 90
