@@ -1,0 +1,127 @@
+name: DNS dashboard verification
+on:
+  push:
+    branches: [dashboard-checks]
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install dnslib playwright imageio-ffmpeg && python -m playwright install --only-shell chromium
+      - name: Cache and logging tests
+        run: python -m unittest discover -s tests -v
+      - name: Record the running dashboard
+        run: |
+          python - <<'PY'
+          import subprocess, sys, time, shutil, os, pathlib
+          import imageio_ffmpeg
+          from playwright.sync_api import sync_playwright, expect
+          proc = subprocess.Popen([sys.executable, 'gui.py', '--no-browser'])
+          try:
+              time.sleep(1)
+              with sync_playwright() as pw:
+                  browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True)
+                  viewport = dict(width=1440,height=900)
+                  context = browser.new_context(viewport=viewport,record_video_dir='capture',record_video_size=viewport)
+                  p = context.new_page()
+                  faults = []
+                  p.on('pageerror',lambda err: faults.append(str(err)))
+                  p.set_default_timeout(12000)
+                  p.goto('http://127.0.0.1:8765')
+                  def wait(s): p.wait_for_timeout(int(1000*s))
+                  def field(s): return p.locator('#'+s+'20')
+                  def action(s): field(s).click()
+                  def check(k,v): expect(field(k)).to_have_text(v)
+                  def inspect_reply():
+                      print([field(s).inner_text() for s in ('name','result','addr','via','lat','qid','rid')])
+                      assert field('qid').inner_text()==field('rid').inner_text()!='—'
+                  check('mode','Lab online')
+                  wait(2)
+                  action('pair')
+                  check('result','MISS')
+                  check('addr','10.20.0.1')
+                  inspect_reply()
+                  check('result','HIT')
+                  check('ratio','50%')
+                  check('up','1')
+                  inspect_reply()
+                  p.screenshot(path='dashboard.png')
+                  wait(4)
+                  field('type').select_option('AAAA')
+                  wait(0.8)
+                  action('run')
+                  check('addr','2001:db8::1')
+                  inspect_reply()
+                  wait(3)
+                  field('type').select_option('MX')
+                  wait(0.8)
+                  action('run')
+                  check('result','REFUSED')
+                  inspect_reply()
+                  wait(3)
+                  field('type').select_option('A')
+                  action('menu')
+                  wait(1)
+                  p.locator('[data-demo="failover"]').click()
+                  expect(field('cancel')).to_be_visible()
+                  check('via','Backup')
+                  inspect_reply()
+                  expect(field('delay')).to_contain_text('Backup active')
+                  expect(field('cancel')).to_be_hidden(timeout=40000)
+                  check('via','Primary')
+                  inspect_reply()
+                  wait(3)
+                  action('menu')
+                  wait(1)
+                  p.locator('[data-demo="burst"]').click()
+                  expect(field('message')).to_contain_text('Burst finished',timeout=30000)
+                  print(field('message').inner_text())
+                  expect(field('message')).to_contain_text('1000 queries, 0 wrong/missing')
+                  wait(3)
+                  p.locator('[data-page="events"]').click()
+                  wait(3)
+                  p.locator('[data-page="overview"]').click()
+                  wait(2)
+                  assert not faults, faults
+                  video = p.video
+                  context.close()
+                  capture = video.path()
+                  page = browser.new_page()
+                  for width in [360,768,1024,1366,1440]:
+                      page.set_viewport_size({'width':width,'height':850})
+                      page.goto('http://127.0.0.1:8765')
+                      expect(page.locator('#mode20')).to_have_text('Lab online')
+                      print('Layout',width,page.evaluate("document.documentElement.scrollWidth"))
+                      assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                  page.locator('#settings20').click()
+                  expect(page.locator('#enabled20')).to_be_checked()
+                  page.locator('#close20').click()
+                  page.locator('[data-page="experiments"]').click()
+                  expect(page.locator('#output20')).to_be_visible()
+                  browser.close()
+                  subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-loglevel','error','-i',str(capture),'-vcodec','libx264','-pix_fmt','yuv420p','-crf','17','-movflags','+faststart','DNS-Forwarder-Demo.mp4'],check=True)
+          finally:
+              proc.terminate()
+              proc.wait(timeout=8)
+          PY
+      - name: Check the six networking objectives and failover
+        if: always()
+        run: python experiments/verify_objectives.py
+      - name: Save the demo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DNS-Forwarder-Demo
+          path: |
+            dashboard.png
+            DNS-Forwarder-Demo.mp4
+          retention-days: 14
